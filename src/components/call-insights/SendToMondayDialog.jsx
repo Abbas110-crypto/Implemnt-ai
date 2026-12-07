@@ -38,7 +38,7 @@ export default function SendToMondayDialog({ open, onOpenChange, call, onSent })
         if (res.error || res.data?.error) throw new Error(res.data?.error || res.error?.message || 'Failed to load Monday boards');
         if (!res.data?.boards) throw new Error('Failed to load Monday boards');
         setOptions(res.data);
-        if (res.data.boards.length) setBoardId(String(res.data.boards[0].id));
+        if (res.data.boards.length) setBoardId(res.data.boards.some(board => String(board.id) === String(call?.monday_board_id)) ? String(call.monday_board_id) : String(res.data.boards[0].id));
         else setError('No Monday boards are available for this account.');
       })
       .catch(e => setError(e.message || 'Failed to load Monday options'))
@@ -47,7 +47,7 @@ export default function SendToMondayDialog({ open, onOpenChange, call, onSent })
 
   // Reset item-level fields when board or call changes
   useEffect(() => {
-    setItemId(NEW_ITEM);
+    setItemId(call?.monday_item_id && String(call.monday_board_id) === String(boardId) ? String(call.monday_item_id) : NEW_ITEM);
     setItemName(call?.title || '');
     setStatusVal('');
     setPriorityVal('');
@@ -126,6 +126,7 @@ export default function SendToMondayDialog({ open, onOpenChange, call, onSent })
         call_log_id: call.id,
         board_id: boardId,
         item_id: itemId !== NEW_ITEM ? itemId : undefined,
+        create_new: itemId === NEW_ITEM,
         item_name: itemId === NEW_ITEM ? itemName : undefined,
         status: statusCol && statusVal ? { col_id: statusCol.id, value: statusVal } : undefined,
         priority: priorityCol && priorityVal ? { col_id: priorityCol.id, value: priorityVal } : undefined,
@@ -154,7 +155,7 @@ export default function SendToMondayDialog({ open, onOpenChange, call, onSent })
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Send to Monday.com</DialogTitle>
-          <DialogDescription>Sync this call's summary and insights to a Monday.com board.</DialogDescription>
+          <DialogDescription>Send the approved transcript and summary to Monday.com. Review the destination and any changes before sending.</DialogDescription>
         </DialogHeader>
 
         {loading ? (
@@ -184,6 +185,7 @@ export default function SendToMondayDialog({ open, onOpenChange, call, onSent })
                 <SelectTrigger className="mt-1"><SelectValue placeholder="Select item" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NEW_ITEM}>➕ Create new item</SelectItem>
+                  {itemId !== NEW_ITEM && !selectedBoard?.items?.some(item => String(item.id) === itemId) && <SelectItem value={itemId}>Previously linked item</SelectItem>}
                   {selectedBoard?.items?.map(i => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
                 </SelectContent>
               </Select>

@@ -95,12 +95,16 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'send') {
-      const { call_log_id, board_id, item_id, item_name, status, priority, timeline, assignee } = body;
+      const { call_log_id, board_id, item_id, item_name, create_new, status, priority, timeline, assignee } = body;
       if (!call_log_id || !board_id || !/^\d+$/.test(String(board_id))) return jsonResponse({ error: 'call_log_id and a valid board_id are required' }, 400);
       const { data: callLog, error } = await auth.userClient.from('call_logs').select('*').eq('id', call_log_id).single();
       if (error || !callLog) return jsonResponse({ error: 'Call not found' }, 404);
 
-      let targetItemId = item_id || (String(callLog.monday_board_id) === String(board_id) ? callLog.monday_item_id : null);
+      if (callLog.transcript_review_status !== 'approved' || !callLog.notes?.trim()) {
+        return jsonResponse({ error: 'Review and approve the transcript before sending it to Monday.com.' }, 403);
+      }
+
+      let targetItemId = create_new ? null : item_id || (String(callLog.monday_board_id) === String(board_id) ? callLog.monday_item_id : null);
       if (!targetItemId) {
         const title = String(item_name || callLog.title || 'Call Follow-up').slice(0, 250);
         const created = await mondayGraphql(token, `mutation { create_item(board_id: ${board_id}, item_name: ${JSON.stringify(title)}, create_labels_if_missing: true) { id } }`);
@@ -131,7 +135,7 @@ Deno.serve(async (req) => {
         requireMutationId(await mondayGraphql(token, `mutation { change_column_value(item_id: ${targetItemId}, board_id: ${board_id}, column_id: ${JSON.stringify(assignee.col_id)}, value: ${JSON.stringify(peopleValue)}) { id } }`), 'change_column_value');
       }
 
-      const note = [`Call: ${callLog.title || 'Call'}`, callLog.call_date ? `Date: ${callLog.call_date}` : '', callLog.summary || callLog.notes || '',
+      const note = [`Call: ${callLog.title || 'Call'}`, callLog.call_date ? `Date: ${callLog.call_date}` : '', callLog.summary ? `Summary:\n${callLog.summary}` : '', `Transcript:\n${callLog.notes}`,
         ...(callLog.risk_flags || []).map((risk: any) => `Risk (${risk.severity}): ${risk.keyword} — ${risk.context}`),
         ...(callLog.action_items || []).map((item: any) => `Follow-up: ${item.action}`),
       ].filter(Boolean).join('\n\n');

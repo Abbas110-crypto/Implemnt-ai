@@ -15,8 +15,9 @@ const SENTIMENT_CONFIG = {
   negative:  { color: 'text-red-600',     bg: 'bg-red-50 border-red-200',         icon: TrendingDown, label: 'Negative' },
 };
 
-function CallInsightCard({ call, clients, onAnalyze, analyzing, onSendToMonday }) {
+function CallInsightCard({ call, clients, onAnalyze, analyzing, onSendToMonday, onReview, reviewing }) {
   const [expanded, setExpanded] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
   const client = clients.find(c => c.id === call.client_id);
   const hasSummary = !!call.summary;
   const sentCfg = SENTIMENT_CONFIG[call.sentiment] || SENTIMENT_CONFIG.neutral;
@@ -57,11 +58,11 @@ function CallInsightCard({ call, clients, onAnalyze, analyzing, onSendToMonday }
               {hasSummary ? 'Re-analyze' : 'Analyze'}
             </Button>
           )}
-          {(call.notes || call.transcript_url) && !call.monday_item_id && (
+          {call.notes && call.transcript_review_status === 'approved' && (
             <Button size="sm" variant="outline" onClick={() => onSendToMonday(call)}
               className="gap-1.5 text-xs h-7 text-red-600 border-red-200 hover:bg-red-50">
               <Send className="w-3 h-3" />
-              → Monday
+              {call.monday_item_id ? 'Update Monday' : 'Send to Monday'}
             </Button>
           )}
           {call.monday_item_id && call.monday_board_id && (
@@ -82,6 +83,29 @@ function CallInsightCard({ call, clients, onAnalyze, analyzing, onSendToMonday }
           )}
         </div>
       </div>
+
+      {call.notes && (
+        <div className="mt-4 border-t border-slate-200 pt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-600">
+              Transcript review: {call.transcript_review_status === 'approved' ? 'Approved' : call.transcript_review_status === 'rejected' ? 'Not approved' : 'Awaiting review'}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => setShowTranscript(!showTranscript)}>
+              {showTranscript ? 'Hide transcript' : 'Review transcript'}
+            </Button>
+          </div>
+          {showTranscript && (
+            <>
+              <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-white p-3 text-xs text-slate-700 border border-slate-200">{call.notes}</div>
+              <p className="text-xs text-slate-500">Approve before sending to Monday.com. Choose a board, create or select an item, and review any proposed changes before sending.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => onReview(call.id, 'approved')} disabled={reviewing === call.id}>Approve transcript</Button>
+                <Button size="sm" variant="outline" onClick={() => onReview(call.id, 'rejected')} disabled={reviewing === call.id}>Do not send</Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {expanded && call.risk_flags?.length > 0 && (
         <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
@@ -149,6 +173,7 @@ export default function CallInsights() {
   const { tenant_id, isReady } = useTenant();
   const queryClient = useQueryClient();
   const [analyzing, setAnalyzing] = useState(null);
+  const [reviewing, setReviewing] = useState(null);
   const [mondayCall, setMondayCall] = useState(null);
   const [filter, setFilter] = useState('all');
 
@@ -179,6 +204,19 @@ export default function CallInsights() {
   };
 
   const handleSendToMonday = (call) => setMondayCall(call);
+
+  const handleReview = async (id, status) => {
+    setReviewing(id);
+    try {
+      await appClient.entities.CallLog.update(id, { transcript_review_status: status, transcript_reviewed_at: new Date().toISOString() });
+      await queryClient.invalidateQueries({ queryKey: ['call-logs-insights'] });
+      toast.success(status === 'approved' ? 'Transcript approved. You can now send it to Monday.com.' : 'Transcript will not be sent to Monday.com.');
+    } catch (error) {
+      toast.error(error.message || 'Could not save transcript review.');
+    } finally {
+      setReviewing(null);
+    }
+  };
 
   const filteredCalls = calls.filter(c => {
     if (filter === 'all') return true;
@@ -241,6 +279,8 @@ export default function CallInsights() {
               onAnalyze={handleAnalyze}
               analyzing={analyzing}
               onSendToMonday={handleSendToMonday}
+              onReview={handleReview}
+              reviewing={reviewing}
             />
           ))}
         </div>
